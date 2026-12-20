@@ -20,6 +20,8 @@ on:
 jobs:
   fetch:
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
     steps:
       - name: Free disk space
         run: docker system prune -a -f
