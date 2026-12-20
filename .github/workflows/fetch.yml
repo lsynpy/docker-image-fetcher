@@ -1,0 +1,60 @@
+name: Fetch Docker image
+
+on:
+  workflow_dispatch:
+    inputs:
+      images:
+        description: 'Images to fetch, comma separated (e.g. postgres:16,redis:7-alpine)'
+        required: true
+        type: string
+      arch:
+        description: 'Target platform'
+        required: true
+        default: 'linux/amd64'
+        type: choice
+        options:
+          - linux/amd64
+          - linux/arm64
+          - linux/arm/v7
+
+jobs:
+  fetch:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Free disk space
+        run: docker system prune -a -f
+
+      - name: Log in to Docker Hub (optional, lifts anonymous rate limit)
+        if: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Pull, save and compress
+        env:
+          IMAGES: ${{ inputs.images }}
+          PLATFORM: ${{ inputs.arch }}
+        run: |
+          set -e
+          IFS=',' read -r -a image_array <<< "$IMAGES"
+          for image in "${image_array[@]}"; do
+            image=$(echo "$image" | xargs)
+            [ -z "$image" ] && continue
+            echo "::group::Pulling $image ($PLATFORM)"
+            docker pull --platform "$PLATFORM" "$image"
+            safe=$(echo "$image" | tr '/:' '__')
+            arch=$(echo "$PLATFORM" | tr '/' '_')
+            docker save "$image" -o "${safe}-${arch}.tar"
+            gzip -c "${safe}-${arch}.tar" > "${safe}-${arch}.tar.gz"
+            rm "${safe}-${arch}.tar"
+            ls -lh "${safe}-${arch}.tar.gz"
+            echo "::endgroup::"
+          done
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-images
+          path: ${{ github.workspace }}/*.tar.gz
+          retention-days: 7
