@@ -43,9 +43,28 @@ WORK_DIR=$(mktemp -d)
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 # Prefer Release assets: they are served from a CDN reachable directly in China.
+# Use curl with resume + stall timeout; `gh release download` can hang on >2 GiB assets.
 TAG="images-${RUN_ID}"
+GH_TOKEN_VAL=$(gh auth token)
 echo "==> Downloading from Release $TAG..."
-if ! gh release download "$TAG" --repo "$REPO" --dir "$WORK_DIR" 2>/dev/null; then
+if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+  while IFS=' ' read -r name url; do
+    [ -n "$name" ] || continue
+    echo "  downloading $name"
+    ok=0
+    for _ in 1 2 3 4 5; do
+      if curl -fsSL -C - --retry 3 --retry-delay 2 \
+           --speed-limit 50000 --speed-time 30 \
+           -H "Accept: application/octet-stream" \
+           -H "Authorization: Bearer $GH_TOKEN_VAL" \
+           -o "$WORK_DIR/$name" "$url"; then
+        ok=1
+        break
+      fi
+    done
+    [ "$ok" -eq 1 ] || { echo "Failed to download $name" >&2; exit 1; }
+  done < <(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[] | "\(.name) \(.url)"')
+else
   echo "==> Release not found, falling back to artifact..."
   gh run download "$RUN_ID" --repo "$REPO" --name docker-images --dir "$WORK_DIR"
 fi
