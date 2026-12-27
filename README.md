@@ -28,14 +28,18 @@ Options:
 - `--arch`: `linux/amd64` (default), `linux/arm64`, `linux/arm/v7`
 - `--repo`: override the source repository (default `lsynpy/docker-image-fetcher`)
 
-The script triggers the workflow, waits for it, downloads from the Release (falling back to the artifact only if no Release exists), runs `docker load`, and cleans up.
+The script triggers the workflow, waits for it, downloads from the Release (falling back to the artifact only if no Release exists), verifies SHA-256 checksums, reassembles split archives, runs `docker load`, and cleans up.
+
+Archives larger than 1800 MiB are split into `.tar.gz.partNN` files with a `.tar.gz.sha256` manifest, because GitHub Release assets are capped at 2 GiB. `fetch.sh` handles this automatically.
 
 ## Manual usage
 
 1. Go to Actions → "Fetch Docker image" → Run workflow
 2. Fill images (comma separated) and choose architecture
-3. When the run finishes, open the Release named `images-<run_id>` and download the `.tar.gz` files
-4. `docker load -i <file>.tar.gz`
+3. When the run finishes, open the Release named `images-<run_id>` and download all `.tar.gz*` files
+4. Verify with `sha256sum -c *.tar.gz.sha256` (or `shasum -a 256 -c *.tar.gz.sha256` on macOS)
+5. If `.tar.gz.partNN` files exist, concatenate them: `cat *.tar.gz.part* > image.tar.gz`
+6. `docker load -i image.tar.gz`
 
 Do **not** download from the artifact unless the Release is missing — it is roughly 100x slower from mainland China.
 
@@ -46,5 +50,5 @@ To lift the anonymous pull rate limit, add repository secrets `DOCKERHUB_USERNAM
 ## Notes
 
 - Release assets and artifacts are both retained; the Release is the fast path.
-- Images larger than ~5 GB may exceed GitHub Actions limits; such images should be pulled directly.
+- Images whose compressed tar exceeds ~12 GB may exceed the runner's free disk space; such images should be pulled directly.
 - Works with any registry the runner can reach: Docker Hub, ghcr.io, gcr.io, quay.io.

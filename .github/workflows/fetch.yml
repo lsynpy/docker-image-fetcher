@@ -54,7 +54,19 @@ jobs:
             docker save "$image" -o "${safe}-${arch}.tar"
             gzip -c "${safe}-${arch}.tar" > "${safe}-${arch}.tar.gz"
             rm "${safe}-${arch}.tar"
-            ls -lh "${safe}-${arch}.tar.gz"
+            # GitHub Release assets are capped at 2 GiB; split larger archives.
+            LIMIT=$((1800 * 1024 * 1024))
+            SIZE=$(stat -c %s "${safe}-${arch}.tar.gz")
+            if [ "$SIZE" -gt "$LIMIT" ]; then
+              split -b "$LIMIT" -d -a 2 \
+                "${safe}-${arch}.tar.gz" "${safe}-${arch}.tar.gz.part"
+              sha256sum "${safe}-${arch}.tar.gz.part"* > "${safe}-${arch}.tar.gz.sha256"
+              rm "${safe}-${arch}.tar.gz"
+              ls -lh "${safe}-${arch}.tar.gz.part"*
+            else
+              sha256sum "${safe}-${arch}.tar.gz" > "${safe}-${arch}.tar.gz.sha256"
+              ls -lh "${safe}-${arch}.tar.gz"
+            fi
             echo "::endgroup::"
           done
 
@@ -63,7 +75,7 @@ jobs:
         with:
           tag_name: images-${{ github.run_id }}
           name: Images from run ${{ github.run_id }}
-          files: ${{ github.workspace }}/*.tar.gz
+          files: ${{ github.workspace }}/*.tar.gz*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -71,5 +83,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: docker-images
-          path: ${{ github.workspace }}/*.tar.gz
+          path: ${{ github.workspace }}/*.tar.gz*
           retention-days: 7

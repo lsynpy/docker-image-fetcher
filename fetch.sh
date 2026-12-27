@@ -50,6 +50,24 @@ if ! gh release download "$TAG" --repo "$REPO" --dir "$WORK_DIR" 2>/dev/null; th
   gh run download "$RUN_ID" --repo "$REPO" --name docker-images --dir "$WORK_DIR"
 fi
 
+echo "==> Verifying checksums..."
+for sha in "$WORK_DIR"/*.tar.gz.sha256; do
+  [ -e "$sha" ] || continue
+  if command -v sha256sum >/dev/null 2>&1; then
+    (cd "$WORK_DIR" && sha256sum -c "$(basename "$sha")")
+  else
+    (cd "$WORK_DIR" && shasum -a 256 -c "$(basename "$sha")")
+  fi
+done
+
+echo "==> Reassembling split archives..."
+for part in "$WORK_DIR"/*.tar.gz.part*; do
+  [ -e "$part" ] || continue
+  base="${part%%.part*}"
+  cat "$base".part* > "$base"
+  rm -f "$base".part*
+done
+
 echo "==> Loading images..."
 for tar in "$WORK_DIR"/*.tar.gz; do
   [ -e "$tar" ] || continue
